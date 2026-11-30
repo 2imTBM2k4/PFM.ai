@@ -81,30 +81,78 @@ export function computeRemainingLockoutSeconds(
   return Math.max(0, Math.ceil((blockedUntil - now) / 1000));
 }
 
+/** Formats remaining lockout seconds with explicit seconds/minutes units. */
+export function formatLockoutDuration(remainingSeconds: number): string {
+  const total = Math.max(0, Math.ceil(remainingSeconds));
+  if (total < 60) {
+    return vi.pinWaitSeconds.replace('{seconds}', String(total));
+  }
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  if (seconds === 0) {
+    return vi.pinWaitMinutes.replace('{minutes}', String(minutes));
+  }
+  return vi.pinWaitMinutesSeconds
+    .replace('{minutes}', String(minutes))
+    .replace('{seconds}', String(seconds));
+}
+
 /** Tracks the active PIN lockout countdown in seconds and stops ticking at zero. */
 export function useRetryCountdown(blockedUntil: number): number {
-  const [now, setNow] = useState(Date.now);
+  const [state, setState] = useState(() => ({
+    blockedUntil,
+    remaining:
+      blockedUntil > 0
+        ? computeRemainingLockoutSeconds(blockedUntil, Date.now())
+        : 0,
+  }));
   useEffect(() => {
-    if (blockedUntil <= Date.now()) return;
+    const sync = () => {
+      const next =
+        blockedUntil > 0
+          ? computeRemainingLockoutSeconds(blockedUntil, Date.now())
+          : 0;
+      setState((prev) =>
+        prev.blockedUntil === blockedUntil && prev.remaining === next
+          ? prev
+          : { blockedUntil, remaining: next },
+      );
+      return next;
+    };
+    const immediate = setTimeout(sync, 0);
+    if (blockedUntil <= Date.now()) {
+      return () => clearTimeout(immediate);
+    }
     const interval = setInterval(() => {
-      const tick = Date.now();
-      setNow(tick);
-      if (blockedUntil <= tick) {
+      if (sync() <= 0) {
         clearInterval(interval);
       }
-    }, 500);
-    return () => clearInterval(interval);
+    }, 250);
+    return () => {
+      clearTimeout(immediate);
+      clearInterval(interval);
+    };
   }, [blockedUntil]);
-  return computeRemainingLockoutSeconds(blockedUntil, now);
+  if (blockedUntil <= 0 || state.blockedUntil !== blockedUntil) return 0;
+  return state.remaining;
 }
 
 export function RetryDelay() {
   const blockedUntil = useLockSession((state) => state.blockedUntil);
   const remaining = useRetryCountdown(blockedUntil);
+  const colors = useDesignTheme();
   return remaining > 0 ? (
-    <View style={{ gap: 4, alignItems: 'center' }}>
-      <Text>{vi.pinWaitLabel}</Text>
-      <Text style={styles.number}>{remaining}</Text>
+    <View style={{ alignItems: 'center' }}>
+      <Text
+        accessibilityLiveRegion="polite"
+        variant="labelLarge"
+        style={[
+          styles.number,
+          { color: colors.finance.expense, fontWeight: '700' },
+        ]}
+      >
+        {formatLockoutDuration(remaining)}
+      </Text>
     </View>
   ) : null;
 }

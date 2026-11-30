@@ -46,7 +46,7 @@ function storageErrorMessage(error: unknown): LockSession['storageError'] {
 }
 
 export function createLockSession(
-  service: Pick<PinLock, 'status' | 'verify'>,
+  service: Pick<PinLock, 'status' | 'verify'> & Partial<Pick<PinLock, 'resetAttempts'>>,
   now: () => number,
   enforcePin = true,
   biometrics: BiometricPort = defaultBiometricPort,
@@ -180,6 +180,10 @@ export function createLockSession(
           return 'cancelled';
         }
         if (outcome === 'success') {
+          await service.resetAttempts?.().catch(() => undefined);
+          if (startedAtRevision !== revision || !get().visible) {
+            return 'cancelled';
+          }
           set({ status: 'unlocked', blockedUntil: 0 });
           return 'unlocked';
         }

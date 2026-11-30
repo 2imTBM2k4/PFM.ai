@@ -125,7 +125,11 @@ export class PinLock {
         : Math.min(300000, 5000 * 2 ** Math.min(attempts - 3, 6));
     // Consume the retry before expensive work to survive interruption or force quit.
     await this.storage.set(
-      JSON.stringify({ ...record, attempts, blockedUntil: this.now() + delay }),
+      JSON.stringify({
+        ...record,
+        attempts,
+        blockedUntil: delay > 0 ? this.now() + delay : 0,
+      }),
     );
     const verifier = await this.derive(pin, record.salt);
     let matched = equalVerifier(verifier, record.verifier);
@@ -164,6 +168,23 @@ export class PinLock {
       if (!(await this.authenticate(pin))) return false;
       await this.storage.remove();
       return true;
+    });
+  }
+
+  /** Resets failed-attempt counters after a verified biometric unlock. */
+  resetAttempts() {
+    return this.serialize(async () => {
+      const record = await this.read();
+      if (!record || (record.attempts === 0 && record.blockedUntil === 0)) {
+        return;
+      }
+      await this.storage.set(
+        JSON.stringify({
+          ...record,
+          attempts: 0,
+          blockedUntil: 0,
+        }),
+      );
     });
   }
 

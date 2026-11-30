@@ -136,3 +136,18 @@ it('persists an attempt before deriving, so interrupted verification does not re
   await expect(interrupted.verify('000000')).rejects.toThrow('INTERRUPTED');
   expect((await createLock().status()).attempts).toBe(1);
 });
+
+it('does not set a retry delay on the first two wrong PIN attempts and resets attempts after biometric unlock', async () => {
+  await lock.enable('123456');
+  expect(await lock.verify('000000')).toBe(false);
+  expect((await lock.status()).blockedUntil).toBe(0);
+  expect((await lock.status()).attempts).toBe(1);
+
+  expect(await lock.verify('000000')).toBe(false);
+  expect((await lock.status()).blockedUntil).toBe(0);
+  expect((await lock.status()).attempts).toBe(2);
+
+  await lock.resetAttempts();
+  expect((await lock.status()).attempts).toBe(0);
+  expect((await lock.status()).blockedUntil).toBe(0);
+});

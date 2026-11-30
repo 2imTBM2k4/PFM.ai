@@ -5,7 +5,16 @@ import {
   useRef,
   useState,
 } from 'react';
-import { AppState, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  AppState,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { ActivityIndicator, Button, Text, useTheme } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DeleteDataControl } from '@/components/delete-data-control';
@@ -267,24 +276,65 @@ function UnlockScreen() {
             showBiometric={canUseBiometrics}
             onBiometricPress={() => void triggerBiometricUnlock()}
             secondaryActionLabel={vi.pinForgot}
-            onSecondaryAction={() => setForgotten((prev) => !prev)}
+            onSecondaryAction={() => setForgotten(true)}
           />
           <View style={unlockStyles.footer}>
             <RetryDelay />
-            {forgotten && (
-              <GlassCard
-                variant="elevated"
-                radius="xl"
-                padding={16}
-                style={unlockStyles.forgotCard}
-              >
-                <Text variant="bodyMedium">{vi.pinForgotDescription}</Text>
-                <DeleteDataControl />
-              </GlassCard>
-            )}
           </View>
         </ScrollView>
       </SafeAreaView>
+
+      <Modal
+        visible={forgotten && visible}
+        transparent
+        animationType="fade"
+        presentationStyle="overFullScreen"
+        onRequestClose={() => setForgotten(false)}
+      >
+        <KeyboardAvoidingView
+          style={unlockStyles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
+            style={unlockStyles.modalScroll}
+            contentContainerStyle={unlockStyles.modalScrollContent}
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+            showsVerticalScrollIndicator={false}
+          >
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setForgotten(false)}
+              accessibilityRole="button"
+              accessibilityLabel={vi.close}
+            />
+            <GlassCard
+              variant="elevated"
+              radius="xl"
+              padding={20}
+              style={unlockStyles.forgotCard}
+            >
+              <Text
+                accessibilityRole="header"
+                variant="titleMedium"
+                style={{ fontWeight: '700' }}
+              >
+                {vi.pinForgot}
+              </Text>
+              <Text variant="bodyMedium">{vi.pinForgotDescription}</Text>
+              <DeleteDataControl />
+              <Button
+                hitSlop={4}
+                mode="outlined"
+                contentStyle={styles.button}
+                onPress={() => setForgotten(false)}
+              >
+                {vi.close}
+              </Button>
+            </GlassCard>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -307,8 +357,22 @@ const unlockStyles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.48)',
+  },
+  modalScroll: {
+    flex: 1,
+  },
+  modalScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
   forgotCard: {
     width: '100%',
+    maxWidth: 360,
     gap: 12,
   },
 });

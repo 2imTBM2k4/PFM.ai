@@ -187,6 +187,7 @@ it('unlocks with biometrics when enabled, respects lockout, and prevents race-co
   const port = {
     status: vi.fn(async () => ({ enabled: true, blockedUntil: 0, attempts: 0 })),
     verify: vi.fn(async () => true),
+    resetAttempts: vi.fn<() => Promise<void>>(async () => undefined),
   };
   let resolveAuth!: (value: 'success' | 'cancelled' | 'lockout' | 'failed' | 'unavailable') => void;
   const biometrics = {
@@ -237,6 +238,32 @@ it('unlocks with biometrics when enabled, respects lockout, and prevents race-co
   now = 120000;
   biometrics.authenticate.mockResolvedValueOnce('success');
   expect(await session.getState().unlockWithBiometrics()).toBe('unlocked');
+  expect(port.resetAttempts).toHaveBeenCalledTimes(2);
+  expect(session.getState().blockedUntil).toBe(0);
+
+  // Storage failure during resetAttempts does not block a verified biometric unlock
+  session.getState().lock();
+  port.resetAttempts.mockRejectedValueOnce(new Error('STORAGE_BUSY'));
+  biometrics.authenticate.mockResolvedValueOnce('success');
+  expect(await session.getState().unlockWithBiometrics()).toBe('unlocked');
+  expect(session.getState().status).toBe('unlocked');
+
+  // Race condition: backgrounding while resetAttempts is pending must cancel unlock
+  session.getState().lock();
+  let resolveReset!: () => void;
+  port.resetAttempts.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveReset = resolve;
+      }),
+  );
+  biometrics.authenticate.mockResolvedValueOnce('success');
+  const pendingReset = session.getState().unlockWithBiometrics();
+  await Promise.resolve();
+  session.getState().setVisible(false);
+  resolveReset();
+  expect(await pendingReset).toBe('cancelled');
+  expect(session.getState().status).toBe('locked');
 });
 
 it('keeps lock visibility active during iOS inactive and Android blur while biometric prompt is open, but conceals on background', () => {
