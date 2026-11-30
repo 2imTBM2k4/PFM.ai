@@ -1,7 +1,17 @@
 import { MAX_AMOUNT_VND } from '@pfm/domain';
 import { useRef, useState } from 'react';
-import { HelperText, TextInput, type TextInputProps } from 'react-native-paper';
-import { View } from 'react-native';
+import { HelperText, Text, TextInput, type TextInputProps } from 'react-native-paper';
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  View,
+} from 'react-native';
+import {
+  applyMoneyKeypadKey,
+  type MoneyKeypadKey,
+} from './money-keypad-helpers';
+import { MoneyKeypadSheet } from './money-keypad';
 import { vi } from '@/messages/vi';
 import { usePreferences } from '@/state/preferences';
 
@@ -224,9 +234,19 @@ export function MoneyInput({
   currency = 'VND',
   allowNegative = false,
   maxAmount = MAX_AMOUNT_VND,
+  onFocus,
+  onBlur,
   ...rest
 }: MoneyInputProps) {
   const language = usePreferences((state) => state.language);
+  const inputRef = useRef<{ blur?: () => void } | null>(null);
+  const [keypadOpen, setKeypadOpen] = useState(false);
+  const useCustomKeypad =
+    typeof Platform !== 'undefined' &&
+    Platform.OS !== 'web' &&
+    !rest.disabled &&
+    rest.editable !== false;
+
   const inputError = moneyInputError(value, {
     currency,
     allowNegative,
@@ -238,6 +258,26 @@ export function MoneyInput({
     allowNegative,
     maxAmount,
   });
+
+  const errorMessage = !inputError
+    ? null
+    : inputError === 'negative'
+      ? vi.moneyInputNegative
+      : inputError === 'limit'
+        ? vi.moneyInputLimit
+            .replace(
+              '{limit}',
+              formatMoneyDisplay(
+                currency === 'USD'
+                  ? (maxAmount / 100).toFixed(2)
+                  : String(maxAmount),
+                { currency, language },
+              ),
+            )
+            .replace('{currency}', currency)
+        : currency === 'USD'
+          ? vi.moneyInputFormatUsd
+          : vi.moneyInputFormatVnd;
 
   const [selection, setSelection] = useState<
     { start: number; end: number } | undefined
@@ -303,44 +343,121 @@ export function MoneyInput({
     }
   };
 
+  const handleKeypadKeyPress = (key: MoneyKeypadKey) => {
+    const nextCanonical = applyMoneyKeypadKey(value, key, {
+      currency,
+      allowNegative,
+    });
+    if (nextCanonical !== value) {
+      const nextDisplay = formatMoneyDisplay(nextCanonical, {
+        currency,
+        language,
+        allowNegative,
+        maxAmount,
+      });
+      rawSelectionRef.current = {
+        start: nextDisplay.length,
+        end: nextDisplay.length,
+      };
+      onChangeText(nextCanonical);
+    }
+  };
+
+  const handleFocus: NonNullable<TextInputProps['onFocus']> = (event) => {
+    if (useCustomKeypad) {
+      Keyboard?.dismiss?.();
+      setKeypadOpen(true);
+    }
+    onFocus?.(event);
+  };
+
+  const handleBlur: NonNullable<TextInputProps['onBlur']> = (event) => {
+    onBlur?.(event);
+  };
+
+  const handleCloseKeypad = () => {
+    setKeypadOpen(false);
+    inputRef.current?.blur?.();
+  };
+
   const keyboardType = allowNegative
     ? 'numbers-and-punctuation'
     : currency === 'USD'
       ? 'decimal-pad'
       : 'number-pad';
 
+  const isWeb = typeof Platform !== 'undefined' && Platform.OS === 'web';
+  const showWebTripleZero =
+    isWeb && currency === 'VND' && !rest.disabled && rest.editable !== false;
+
+  const labelString = typeof rest.label === 'string' ? rest.label : undefined;
+
   return (
     <View>
-      <TextInput
-        mode="outlined"
-        {...rest}
-        error={!!inputError || rest.error}
-        value={displayValue}
-        selection={selection}
-        onChangeText={handleChangeText}
-        onSelectionChange={handleSelectionChange}
-        keyboardType={keyboardType}
-      />
-      {!!inputError && (
+      <View style={showWebTripleZero ? { flexDirection: 'row', alignItems: 'center', gap: 8 } : undefined}>
+        <View style={showWebTripleZero ? { flex: 1 } : undefined}>
+          <TextInput
+            ref={(node: unknown) => {
+              inputRef.current = node as { blur?: () => void } | null;
+            }}
+            mode="outlined"
+            {...rest}
+            error={!!inputError || rest.error}
+            value={displayValue}
+            selection={useCustomKeypad ? undefined : selection}
+            onChangeText={handleChangeText}
+            onSelectionChange={useCustomKeypad ? undefined : handleSelectionChange}
+            onFocus={handleFocus}
+            onBlur={handleBlur}
+            onPressIn={
+              useCustomKeypad
+                ? () => {
+                    Keyboard?.dismiss?.();
+                    setKeypadOpen(true);
+                  }
+                : rest.onPressIn
+            }
+            showSoftInputOnFocus={useCustomKeypad ? false : rest.showSoftInputOnFocus}
+            keyboardType={keyboardType}
+          />
+        </View>
+        {showWebTripleZero && (
+          <Pressable
+            onPress={() => handleKeypadKeyPress('000')}
+            accessibilityRole="button"
+            accessibilityLabel={vi.moneyKeypadTripleZero}
+            testID="money-web-000"
+            style={{
+              height: 48,
+              paddingHorizontal: 12,
+              borderRadius: 12,
+              justifyContent: 'center',
+              alignItems: 'center',
+              backgroundColor: 'rgba(32, 138, 239, 0.12)',
+            }}
+          >
+            <Text variant="labelLarge" style={{ fontWeight: '700' }}>
+              000
+            </Text>
+          </Pressable>
+        )}
+      </View>
+      {!!errorMessage && (
         <HelperText type="error" accessibilityRole="alert">
-          {inputError === 'negative'
-            ? vi.moneyInputNegative
-            : inputError === 'limit'
-              ? vi.moneyInputLimit
-                  .replace(
-                    '{limit}',
-                    formatMoneyDisplay(
-                      currency === 'USD'
-                        ? (maxAmount / 100).toFixed(2)
-                        : String(maxAmount),
-                      { currency, language },
-                    ),
-                  )
-                  .replace('{currency}', currency)
-              : currency === 'USD'
-                ? vi.moneyInputFormatUsd
-                : vi.moneyInputFormatVnd}
+          {errorMessage}
         </HelperText>
+      )}
+      {useCustomKeypad && (
+        <MoneyKeypadSheet
+          visible={keypadOpen}
+          label={labelString}
+          displayValue={displayValue}
+          currency={currency}
+          allowNegative={allowNegative}
+          errorText={errorMessage}
+          onKeyPress={handleKeypadKeyPress}
+          onClose={handleCloseKeypad}
+        />
       )}
     </View>
   );

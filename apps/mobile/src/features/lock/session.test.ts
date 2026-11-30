@@ -180,3 +180,61 @@ it('a PIN enabled while concealed requires unlocking, and settings storage error
   );
   expect(session.getState().status).toBe('error');
 });
+
+it('unlocks with biometrics when enabled, respects lockout, and prevents race-condition unlocks', async () => {
+  let now = 100000;
+  let bioEnabled = true;
+  const port = {
+    status: vi.fn(async () => ({ enabled: true, blockedUntil: 0, attempts: 0 })),
+    verify: vi.fn(async () => true),
+  };
+  let resolveAuth!: (value: 'success' | 'cancelled' | 'lockout' | 'failed' | 'unavailable') => void;
+  const biometrics = {
+    isEnabled: vi.fn(async () => bioEnabled),
+    setEnabled: vi.fn(async (next: boolean) => {
+      bioEnabled = next;
+    }),
+    authenticate: vi.fn(
+      () =>
+        new Promise<'success' | 'cancelled' | 'lockout' | 'failed' | 'unavailable'>((resolve) => {
+          resolveAuth = resolve;
+        }),
+    ),
+  };
+  const session = createLockSession(port, () => now, true, biometrics);
+  await session.getState().initialize();
+  expect(session.getState().biometricEnabled).toBe(true);
+  expect(session.getState().status).toBe('locked');
+
+  // Race condition: backgrounding mid-biometric prompt must cancel unlock
+  const inFlight = session.getState().unlockWithBiometrics();
+  session.getState().setVisible(false);
+  session.getState().setVisible(true);
+  resolveAuth('success');
+  expect(await inFlight).toBe('cancelled');
+  expect(session.getState().status).toBe('locked');
+
+  // Normal biometric unlock succeeds
+  biometrics.authenticate.mockResolvedValueOnce('success');
+  expect(await session.getState().unlockWithBiometrics()).toBe('unlocked');
+  expect(session.getState().status).toBe('unlocked');
+
+  // Disabling biometric toggle persists false and blocks biometric unlock
+  await session.getState().setBiometricEnabled(false);
+  expect(session.getState().biometricEnabled).toBe(false);
+  session.getState().lock();
+  expect(await session.getState().unlockWithBiometrics()).toBe('cancelled');
+
+  // Re-enabling works, and lockout window blocks biometric unlock
+  await session.getState().setBiometricEnabled(true);
+  port.status.mockResolvedValueOnce({
+    enabled: true,
+    blockedUntil: 120000,
+    attempts: 3,
+  });
+  await session.getState().refresh();
+  expect(await session.getState().unlockWithBiometrics()).toBe('lockout');
+  now = 120000;
+  biometrics.authenticate.mockResolvedValueOnce('success');
+  expect(await session.getState().unlockWithBiometrics()).toBe('unlocked');
+});

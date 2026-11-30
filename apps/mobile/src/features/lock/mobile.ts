@@ -3,9 +3,15 @@ import { getRandomValues } from 'expo-crypto';
 import { isRunningInExpoGo } from 'expo';
 import * as SecureStore from 'expo-secure-store';
 import { useStore } from 'zustand';
+import { vi } from '@/messages/vi';
+import {
+  authenticateWithBiometrics,
+  biometricMethodLabel,
+  getBiometricCapability,
+} from './biometrics';
 import { deriveLegacyPinVerifier, derivePinVerifier } from './kdf';
 import { PinLock } from './service';
-import { createLockSession } from './session';
+import { createLockSession, type BiometricPort } from './session';
 import { logAppEvent } from '../../services/logger';
 import {
   getDatabaseKey,
@@ -19,6 +25,9 @@ const PIN_KEY = nativeStorage ? NATIVE_PIN_KEY : 'pfm.preview.pin.v1';
 const PROBE_KEY = nativeStorage
   ? NATIVE_PIN_PROBE_KEY
   : 'pfm.preview.pin.probe';
+const BIOMETRIC_KEY = nativeStorage
+  ? 'pfm.lock.biometrics.v1'
+  : 'pfm.preview.biometrics.v1';
 const options: SecureStore.SecureStoreOptions = nativeStorage
   ? nativeStorageOptions
   : {
@@ -105,6 +114,9 @@ export const pinLock = new PinLock(
       await stored('DELETE', () =>
         SecureStore.deleteItemAsync(PIN_KEY, options),
       );
+      await SecureStore.deleteItemAsync(BIOMETRIC_KEY, options).catch(
+        () => undefined,
+      );
     },
     checkWritable: checkPinStorage,
   },
@@ -124,9 +136,40 @@ export const pinLock = new PinLock(
   deriveLegacyPinVerifier,
 );
 
+const biometricPort: BiometricPort = {
+  async isEnabled() {
+    const raw = await SecureStore.getItemAsync(BIOMETRIC_KEY, options);
+    return raw === 'true';
+  },
+  async setEnabled(enabled) {
+    if (enabled) {
+      await stored('WRITE', () =>
+        SecureStore.setItemAsync(BIOMETRIC_KEY, 'true', options),
+      );
+    } else {
+      await stored('DELETE', () =>
+        SecureStore.deleteItemAsync(BIOMETRIC_KEY, options),
+      );
+    }
+  },
+  async authenticate() {
+    const capability = await getBiometricCapability();
+    const method = biometricMethodLabel(capability.kind);
+    return authenticateWithBiometrics({
+      promptMessage: vi.biometricPromptMessage.replace('{method}', method),
+      cancelLabel: vi.cancel,
+    });
+  },
+};
+
 // Owner deferred PIN only in Expo Go after measuring a 44-second derivation.
 export const isPinDeferred = isRunningInExpoGo();
-export const lockSession = createLockSession(pinLock, Date.now, !isPinDeferred);
+export const lockSession = createLockSession(
+  pinLock,
+  Date.now,
+  !isPinDeferred,
+  biometricPort,
+);
 export function useLockSession<T>(
   selector: (state: ReturnType<typeof lockSession.getState>) => T,
 ) {

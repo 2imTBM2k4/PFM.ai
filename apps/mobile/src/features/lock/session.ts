@@ -1,16 +1,34 @@
 import { createStore } from 'zustand/vanilla';
+import type { BiometricAuthOutcome } from './biometrics';
 import type { PinLock } from './service';
+
+export interface BiometricPort {
+  isEnabled(): Promise<boolean>;
+  setEnabled(enabled: boolean): Promise<void>;
+  authenticate(): Promise<BiometricAuthOutcome>;
+}
+
+const defaultBiometricPort: BiometricPort = {
+  isEnabled: async () => false,
+  setEnabled: async () => undefined,
+  authenticate: async () => 'unavailable',
+};
 
 interface LockSession {
   status: 'checking' | 'locked' | 'unlocked' | 'error';
   storageError: 'pinStorageError' | 'databaseKeyError';
   enabled: boolean;
+  biometricEnabled: boolean;
   visible: boolean;
   busy: boolean;
   blockedUntil: number;
   initialize(): Promise<void>;
   refresh(): Promise<void>;
   unlock(pin: string): Promise<'unlocked' | 'invalid' | 'cancelled'>;
+  unlockWithBiometrics(): Promise<
+    'unlocked' | 'cancelled' | 'lockout' | 'failed' | 'unavailable'
+  >;
+  setBiometricEnabled(enabled: boolean): Promise<void>;
   lock(): void;
   setVisible(visible: boolean): void;
 }
@@ -30,6 +48,7 @@ export function createLockSession(
   service: Pick<PinLock, 'status' | 'verify'>,
   now: () => number,
   enforcePin = true,
+  biometrics: BiometricPort = defaultBiometricPort,
 ) {
   let backgroundAt: number | undefined;
   let revision = 0;
@@ -37,19 +56,34 @@ export function createLockSession(
     status: 'checking',
     storageError: 'pinStorageError',
     enabled: false,
+    biometricEnabled: false,
     visible: true,
     busy: false,
     blockedUntil: 0,
     async initialize() {
       if (!enforcePin) {
-        set({ status: 'unlocked', enabled: false, blockedUntil: 0 });
+        set({
+          status: 'unlocked',
+          enabled: false,
+          biometricEnabled: false,
+          blockedUntil: 0,
+        });
         return;
       }
       set({ status: 'checking', storageError: 'pinStorageError' });
       try {
         const record = await service.status();
+        let biometricEnabled = false;
+        if (record.enabled) {
+          try {
+            biometricEnabled = await biometrics.isEnabled();
+          } catch {
+            biometricEnabled = false;
+          }
+        }
         set({
           enabled: record.enabled,
+          biometricEnabled,
           blockedUntil: record.blockedUntil,
           status: record.enabled ? 'locked' : 'unlocked',
         });
@@ -59,13 +93,27 @@ export function createLockSession(
     },
     async refresh() {
       if (!enforcePin) {
-        set({ status: 'unlocked', enabled: false, blockedUntil: 0 });
+        set({
+          status: 'unlocked',
+          enabled: false,
+          biometricEnabled: false,
+          blockedUntil: 0,
+        });
         return;
       }
       try {
         const record = await service.status();
+        let biometricEnabled = false;
+        if (record.enabled) {
+          try {
+            biometricEnabled = await biometrics.isEnabled();
+          } catch {
+            biometricEnabled = false;
+          }
+        }
         set({
           enabled: record.enabled,
+          biometricEnabled,
           blockedUntil: record.blockedUntil,
           status:
             record.enabled && (get().status !== 'unlocked' || !get().visible)
@@ -110,6 +158,41 @@ export function createLockSession(
       } finally {
         set({ busy: false });
       }
+    },
+    async unlockWithBiometrics() {
+      if (!enforcePin) return 'cancelled';
+      if (
+        get().busy ||
+        !get().visible ||
+        get().status !== 'locked' ||
+        !get().biometricEnabled
+      ) {
+        return 'cancelled';
+      }
+      if (now() < get().blockedUntil) return 'lockout';
+      set({ busy: true });
+      const startedAtRevision = revision;
+      try {
+        const outcome = await biometrics.authenticate();
+        if (startedAtRevision !== revision || !get().visible) {
+          return 'cancelled';
+        }
+        if (outcome === 'success') {
+          set({ status: 'unlocked', blockedUntil: 0 });
+          return 'unlocked';
+        }
+        return outcome;
+      } finally {
+        set({ busy: false });
+      }
+    },
+    async setBiometricEnabled(enabled) {
+      if (!enforcePin || !get().enabled) {
+        set({ biometricEnabled: false });
+        return;
+      }
+      await biometrics.setEnabled(enabled);
+      set({ biometricEnabled: enabled });
     },
     lock() {
       revision++;

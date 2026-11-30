@@ -7,6 +7,7 @@ import {
   moneyInputError,
   sanitizeMoneyValue,
 } from './money-input';
+import { applyMoneyKeypadKey } from './money-keypad-helpers';
 
 vi.mock('react-native-paper', () => ({
   TextInput: 'TextInput',
@@ -242,5 +243,49 @@ describe('MoneyInput pure helpers', () => {
         previousSelection: { start: 0, end: 5 },
       }),
     ).toBe('30k');
+  });
+});
+
+describe('applyMoneyKeypadKey (custom numeric keypad with 000)', () => {
+  it('appends 000 quickly for VND amounts without creating leading zeros', () => {
+    expect(applyMoneyKeypadKey('', '000')).toBe('');
+    expect(applyMoneyKeypadKey('0', '000')).toBe('0');
+    expect(applyMoneyKeypadKey('5', '000')).toBe('5000');
+    expect(applyMoneyKeypadKey('50', '000')).toBe('50000');
+    expect(applyMoneyKeypadKey('50000', '000')).toBe('50000000');
+  });
+
+  it('prevents digit overflow when tapping 000 repeatedly', () => {
+    const fourteenDigits = '10000000000000';
+    expect(applyMoneyKeypadKey(fourteenDigits, '000')).toBe(fourteenDigits);
+  });
+
+  it('supports negative balances with toggle-sign and 000 when allowNegative is enabled', () => {
+    expect(applyMoneyKeypadKey('50', 'toggle-sign', { allowNegative: false })).toBe('50');
+    const neg = applyMoneyKeypadKey('50', 'toggle-sign', { allowNegative: true });
+    expect(neg).toBe('-50');
+    expect(applyMoneyKeypadKey(neg, '000', { allowNegative: true })).toBe('-50000');
+    expect(applyMoneyKeypadKey('-50000', 'toggle-sign', { allowNegative: true })).toBe('50000');
+  });
+
+  it('supports USD decimals and blocks 000 after the decimal point', () => {
+    expect(applyMoneyKeypadKey('', '.', { currency: 'USD' })).toBe('0.');
+    expect(applyMoneyKeypadKey('12', '.', { currency: 'USD' })).toBe('12.');
+    expect(applyMoneyKeypadKey('12.', '.', { currency: 'USD' })).toBe('12.');
+    expect(applyMoneyKeypadKey('12.', '5', { currency: 'USD' })).toBe('12.5');
+    expect(applyMoneyKeypadKey('12.5', '9', { currency: 'USD' })).toBe('12.59');
+    expect(applyMoneyKeypadKey('12.59', '1', { currency: 'USD' })).toBe('12.59');
+    expect(applyMoneyKeypadKey('12.5', '000', { currency: 'USD' })).toBe('12.5');
+    expect(applyMoneyKeypadKey('12', '000', { currency: 'USD' })).toBe('12000');
+  });
+
+  it('handles single digits, backspace, clear, and malformed base recovery', () => {
+    expect(applyMoneyKeypadKey('0', '7')).toBe('7');
+    expect(applyMoneyKeypadKey('7', '5')).toBe('75');
+    expect(applyMoneyKeypadKey('75', 'backspace')).toBe('7');
+    expect(applyMoneyKeypadKey('7', 'backspace')).toBe('');
+    expect(applyMoneyKeypadKey('', 'backspace')).toBe('');
+    expect(applyMoneyKeypadKey('50000', 'clear')).toBe('');
+    expect(applyMoneyKeypadKey('30k', '5')).toBe('5');
   });
 });

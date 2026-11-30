@@ -14,8 +14,10 @@ interface PinRecord {
   fast?: boolean;
 }
 
+export const PIN_LENGTH = 6;
+
 function validatePin(pin: string) {
-  if (!/^\d{6,12}$/.test(pin)) throw new Error('PIN_INVALID');
+  if (!/^\d{6}$/.test(pin)) throw new Error('PIN_INVALID');
 }
 
 function equalVerifier(left: string, right: string) {

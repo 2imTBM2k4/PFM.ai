@@ -1,12 +1,28 @@
-import { type PropsWithChildren, useEffect, useState } from 'react';
-import { AppState, Platform, StyleSheet, View } from 'react-native';
+import {
+  type PropsWithChildren,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { AppState, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { ActivityIndicator, Button, Text, useTheme } from 'react-native-paper';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { DeleteDataControl } from '@/components/delete-data-control';
 import { Screen, styles } from '@/components/screen';
+import { GlassCard, GradientBackground } from '@/components/ui';
 import { vi } from '@/messages/vi';
 import { useApp } from '@/state/app';
+import {
+  biometricMethodLabel,
+  getBiometricCapability,
+  triggerErrorHaptic,
+  triggerSuccessHaptic,
+  type BiometricCapability,
+} from './biometrics';
+import { IosPinPad } from './ios-pin-pad';
 import { lockSession, useLockSession } from './mobile';
-import { PinField, pinErrorMessage, RetryDelay } from './pin-controls';
+import { pinErrorMessage, RetryDelay } from './pin-controls';
 
 export function LockGate({ children }: PropsWithChildren) {
   const status = useLockSession((state) => state.status);
@@ -120,60 +136,163 @@ export function LockGate({ children }: PropsWithChildren) {
 
 function UnlockScreen() {
   const busy = useLockSession((state) => state.busy);
+  const visible = useLockSession((state) => state.visible);
+  const biometricEnabled = useLockSession((state) => state.biometricEnabled);
+  const blockedUntil = useLockSession((state) => state.blockedUntil);
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+  const [errorTrigger, setErrorTrigger] = useState(0);
   const [forgotten, setForgotten] = useState(false);
-  const { colors } = useTheme();
-  async function unlock() {
+  const [capability, setCapability] = useState<BiometricCapability>({
+    available: false,
+    enrolled: false,
+    kind: 'none',
+  });
+  const autoPromptedRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    void getBiometricCapability().then((result) => {
+      if (active) setCapability(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const triggerBiometricUnlock = useCallback(async () => {
+    setError('');
+    const result = await lockSession.getState().unlockWithBiometrics();
+    if (result === 'unlocked') {
+      triggerSuccessHaptic();
+      return;
+    }
+    if (result === 'lockout') {
+      triggerErrorHaptic();
+      setError(vi.biometricLockout);
+      return;
+    }
+    if (result === 'failed') {
+      triggerErrorHaptic();
+      const method = biometricMethodLabel(capability.kind);
+      setError(vi.biometricFailed.replace('{method}', method));
+    }
+  }, [capability.kind]);
+
+  useEffect(() => {
+    if (!visible) {
+      autoPromptedRef.current = false;
+      return;
+    }
+    if (
+      !autoPromptedRef.current &&
+      biometricEnabled &&
+      capability.available &&
+      Date.now() >= blockedUntil
+    ) {
+      autoPromptedRef.current = true;
+      void triggerBiometricUnlock();
+    }
+  }, [
+    visible,
+    biometricEnabled,
+    capability.available,
+    blockedUntil,
+    triggerBiometricUnlock,
+  ]);
+
+  const handlePinComplete = async (enteredPin: string) => {
     setError('');
     try {
-      const result = await lockSession.getState().unlock(pin);
+      const result = await lockSession.getState().unlock(enteredPin);
+      if (result === 'unlocked') {
+        triggerSuccessHaptic();
+        return;
+      }
       if (result === 'invalid') {
+        triggerErrorHaptic();
         setError(vi.pinWrong);
+        setErrorTrigger((count) => count + 1);
         setPin('');
       }
-    } catch (error) {
-      setError(pinErrorMessage(error));
+    } catch (err) {
+      triggerErrorHaptic();
+      setError(pinErrorMessage(err));
+      setErrorTrigger((count) => count + 1);
+      setPin('');
     }
-  }
+  };
+
+  const canUseBiometrics = biometricEnabled && capability.available;
+
   return (
-    <Screen title={vi.lockTitle} hasTabBar={false}>
-      <PinField
-        label={vi.pinLabel}
-        value={pin}
-        onChange={setPin}
-        disabled={busy}
-      />
-      <RetryDelay />
-      {!!error && (
-        <Text accessibilityRole="alert" style={{ color: colors.error }}>
-          {error}
-        </Text>
-      )}
-      <Button
-        hitSlop={4}
-        mode="contained"
-        contentStyle={styles.button}
-        disabled={busy || !pin}
-        loading={busy}
-        onPress={unlock}
-      >
-        {busy ? vi.pinWaiting : vi.pinUnlock}
-      </Button>
-      <Button
-        hitSlop={4}
-        contentStyle={styles.button}
-        disabled={busy}
-        onPress={() => setForgotten(!forgotten)}
-      >
-        {vi.pinForgot}
-      </Button>
-      {forgotten && (
-        <>
-          <Text>{vi.pinForgotDescription}</Text>
-          <DeleteDataControl />
-        </>
-      )}
-    </Screen>
+    <View style={styles.fill}>
+      <GradientBackground />
+      <SafeAreaView style={unlockStyles.safeArea}>
+        <ScrollView
+          contentContainerStyle={unlockStyles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          bounces={false}
+          showsVerticalScrollIndicator={false}
+        >
+          <IosPinPad
+            title={vi.lockTitle}
+            subtitle={vi.pinEnterPrompt}
+            value={pin}
+            onChange={(next) => {
+              if (error) setError('');
+              setPin(next);
+            }}
+            onComplete={handlePinComplete}
+            error={error}
+            errorTrigger={errorTrigger}
+            busy={busy}
+            biometricKind={capability.kind}
+            showBiometric={canUseBiometrics}
+            onBiometricPress={() => void triggerBiometricUnlock()}
+            secondaryActionLabel={vi.pinForgot}
+            onSecondaryAction={() => setForgotten((prev) => !prev)}
+          />
+          <View style={unlockStyles.footer}>
+            <RetryDelay />
+            {forgotten && (
+              <GlassCard
+                variant="elevated"
+                radius="xl"
+                padding={16}
+                style={unlockStyles.forgotCard}
+              >
+                <Text variant="bodyMedium">{vi.pinForgotDescription}</Text>
+                <DeleteDataControl />
+              </GlassCard>
+            )}
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    </View>
   );
 }
+
+const unlockStyles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+    gap: 16,
+  },
+  footer: {
+    width: '100%',
+    maxWidth: 360,
+    alignItems: 'center',
+    gap: 12,
+  },
+  forgotCard: {
+    width: '100%',
+    gap: 12,
+  },
+});

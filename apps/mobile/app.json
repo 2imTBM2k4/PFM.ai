@@ -11,7 +11,10 @@
       "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.pfmai.app",
       "buildNumber": "1",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Cho phép PFM.ai sử dụng Face ID để mở khóa ứng dụng."
+      }
     },
     "android": {
       "package": "com.pfmai.app",
@@ -38,7 +41,12 @@
           "imageWidth": 76
         }
       ],
-      ["expo-sqlite", { "useSQLCipher": true }],
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
       "expo-secure-store",
       "expo-notifications",
       [
@@ -53,6 +61,12 @@
         "@react-native-google-signin/google-signin",
         {
           "iosUrlScheme": "com.googleusercontent.apps.placeholder-replace-with-reversed-ios-client-id"
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Cho phép PFM.ai sử dụng Face ID để mở khóa ứng dụng."
         }
       ]
     ],

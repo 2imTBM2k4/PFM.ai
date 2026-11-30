@@ -65,6 +65,7 @@ beforeEach(() => {
 
 it('validates PINs and stores only a salted verifier', async () => {
   await expect(lock.enable('12345')).rejects.toThrow('PIN_INVALID');
+  await expect(lock.enable('1234567')).rejects.toThrow('PIN_INVALID');
   await expect(lock.enable('abcdef')).rejects.toThrow('PIN_INVALID');
   expect(value).toBeNull();
   await lock.enable('123456');

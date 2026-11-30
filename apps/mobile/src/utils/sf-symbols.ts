@@ -132,6 +132,11 @@ const MATERIAL_TO_SF_SYMBOL: Record<string, SFSymbol> = {
   airplane: 'airplane',
   paw: 'pawprint',
   dumbbell: 'dumbbell',
+  'face-recognition': 'faceid',
+  fingerprint: 'touchid',
+  'backspace-outline': 'delete.left',
+  'lock-outline': 'lock.fill',
+  'keyboard-close': 'keyboard.chevron.compact.down',
 };
 
 /**
