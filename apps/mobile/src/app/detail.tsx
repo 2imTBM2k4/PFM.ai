@@ -9,6 +9,7 @@ import { RecurringManager } from '@/features/recurring/recurring-manager';
 import { DebtManager } from '@/features/debts/debt-manager';
 import { CategoryManager } from '@/features/categories/category-manager';
 import { AppearanceSettingsView } from '@/features/settings/appearance-settings-view';
+import { OverviewSettingsView } from '@/features/settings/overview-settings-view';
 import { ByokSettingsView } from '@/features/ai-provider/byok-settings-view';
 import { BackupSettingsView } from '@/features/backup/backup-settings-view';
 import { useResponsiveLayout } from '@/constants/responsive-layout';
@@ -86,6 +87,8 @@ export default function Detail() {
       <CategoryManager onClose={onClose} />
     ) : screen === 'appearance' ? (
       <AppearanceSettingsView onClose={onClose} />
+    ) : screen === 'overview-settings' ? (
+      <OverviewSettingsView onClose={onClose} />
     ) : screen === 'backup' ? (
       <BackupSettingsView onClose={onClose} />
     ) : screen === 'ai-provider' ? (

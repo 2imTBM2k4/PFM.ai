@@ -32,7 +32,6 @@ const MATERIAL_TO_SF_SYMBOL: Record<string, SFSymbol> = {
   'chevron-down': 'chevron.down',
   'arrow-left': 'chevron.left',
   'arrow-right': 'arrow.right',
-  'arrow-up': 'arrow.up',
   plus: 'plus',
   close: 'xmark',
   'close-circle': 'xmark.circle.fill',
@@ -137,6 +136,8 @@ const MATERIAL_TO_SF_SYMBOL: Record<string, SFSymbol> = {
   'backspace-outline': 'delete.left',
   'lock-outline': 'lock.fill',
   'keyboard-close': 'keyboard.chevron.compact.down',
+  'view-dashboard-outline': 'rectangle.grid.2x2',
+  'arrow-up': 'arrow.up',
 };
 
 /**

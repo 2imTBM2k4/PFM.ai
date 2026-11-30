@@ -1,6 +1,7 @@
 import { addMonths, daysInMonth, monthKey, ratioBps } from '@pfm/domain';
 import type { Queries } from './migrate';
 import { readBudgetMonth, readDismissedBudgetBannerKeys } from './budgets';
+import { readDebtBalances } from './debt-balances';
 import { listGoals } from './goals';
 import { listTransactions } from './transactions';
 import { listWalletsByRecentActivity } from './repository';
@@ -132,6 +133,9 @@ export async function readDashboard(db: Queries, month: string) {
     ),
     dismissedBudgetBannerKeys: await readDismissedBudgetBannerKeys(db, month),
     goals: (await listGoals(db)).filter((row) => row.status !== 'archived'),
+    debts: await readDebtBalances(db)
+      .then((rows) => rows.filter((row) => row.status === 'open'))
+      .catch(() => []),
     recent: (
       await listTransactions(db, undefined, { from: date, to: last })
     ).slice(0, 5),

@@ -21,6 +21,7 @@ interface LockSession {
   biometricEnabled: boolean;
   visible: boolean;
   busy: boolean;
+  biometricPromptActive: boolean;
   blockedUntil: number;
   initialize(): Promise<void>;
   refresh(): Promise<void>;
@@ -59,6 +60,7 @@ export function createLockSession(
     biometricEnabled: false,
     visible: true,
     busy: false,
+    biometricPromptActive: false,
     blockedUntil: 0,
     async initialize() {
       if (!enforcePin) {
@@ -170,7 +172,7 @@ export function createLockSession(
         return 'cancelled';
       }
       if (now() < get().blockedUntil) return 'lockout';
-      set({ busy: true });
+      set({ busy: true, biometricPromptActive: true });
       const startedAtRevision = revision;
       try {
         const outcome = await biometrics.authenticate();
@@ -183,7 +185,7 @@ export function createLockSession(
         }
         return outcome;
       } finally {
-        set({ busy: false });
+        set({ busy: false, biometricPromptActive: false });
       }
     },
     async setBiometricEnabled(enabled) {
@@ -216,4 +218,25 @@ export function createLockSession(
       }
     },
   }));
+}
+
+/**
+ * Computes whether the app surface should remain visible for LockGate.
+ * Native Touch ID / Face ID sheets briefly move iOS AppState to "inactive"
+ * and Android focus to blurred; those transitions must not cancel the prompt,
+ * while genuine backgrounding always conceals immediately.
+ */
+export function computeLockVisibility(params: {
+  appState: string | null | undefined;
+  focused: boolean;
+  biometricActive: boolean;
+}): boolean {
+  const { appState, focused, biometricActive } = params;
+  if (appState === 'active') {
+    return focused || biometricActive;
+  }
+  if (appState === 'inactive') {
+    return biometricActive;
+  }
+  return false;
 }

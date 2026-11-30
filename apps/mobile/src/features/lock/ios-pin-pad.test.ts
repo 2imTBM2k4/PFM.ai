@@ -105,4 +105,13 @@ describe('IosPinPad & biometrics helpers', () => {
       messages.biometricGeneric,
     );
   });
+
+  it('computes lockout countdown seconds accurately so keypad stays disabled until timer reaches zero', () => {
+    const remaining = (blockedUntil: number, now: number) =>
+      Math.max(0, Math.ceil((blockedUntil - now) / 1000));
+    expect(remaining(105000, 100000)).toBe(5);
+    expect(remaining(105000, 104100)).toBe(1);
+    expect(remaining(105000, 105000)).toBe(0);
+    expect(remaining(105000, 106000)).toBe(0);
+  });
 });

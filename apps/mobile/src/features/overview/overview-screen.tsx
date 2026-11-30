@@ -44,6 +44,7 @@ import { useApp } from '@/state/app';
 import { usePreferences } from '@/state/preferences';
 import { useCurrentDate } from '@/hooks/use-current-date';
 import { BudgetBanner } from './budget-banner';
+import type { OverviewSectionId } from './overview-layout';
 import { formatRecentTransactionTime } from './transaction-time';
 
 /**
@@ -71,6 +72,7 @@ export function OverviewScreen({
   const designTheme = useDesignTheme();
   const { isDuoClosedPortrait, isCompactPhone, isWebDesktop } = useResponsiveLayout();
   const router = useRouter();
+  const overviewLayout = usePreferences((state) => state.overviewLayout);
 
   const load = useCallback(
     async (showSpinner = false) => {
@@ -248,8 +250,41 @@ export function OverviewScreen({
             }}
           />
 
-          {/* Hero Total Balance Card */}
-          <GlassCard enterIndex={1}
+          {(() => {
+            const visibleSections = overviewLayout.filter((item) => item.visible);
+            if (visibleSections.length === 0) {
+              return (
+                <GlassCard variant="elevated" radius="xl" padding={20} style={{ gap: 12 }}>
+                  <Text variant="bodyMedium" style={{ color: designTheme.text.secondary }}>
+                    {vi.settingsOverviewAllHidden}
+                  </Text>
+                  <Button
+                    mode="contained-tonal"
+                    onPress={() =>
+                      router.push({
+                        pathname: '/detail',
+                        params: { screen: 'overview-settings' },
+                      })
+                    }
+                  >
+                    {vi.settingsOverviewCustomizeAction}
+                  </Button>
+                </GlassCard>
+              );
+            }
+
+            const borrowedTotal = data.debts
+              .filter((row) => row.direction === 'borrowed')
+              .reduce((sum, row) => sum + row.outstanding, 0);
+            const lentTotal = data.debts
+              .filter((row) => row.direction === 'lent')
+              .reduce((sum, row) => sum + row.outstanding, 0);
+
+            const renderSection = (sectionId: OverviewSectionId) => {
+              switch (sectionId) {
+                case 'wallets':
+                  return (
+                    <GlassCard enterIndex={1}
             variant="elevated"
             radius={isCompactPhone ? 'lg' : 'xl'}
             padding={isCompactPhone ? 14 : 22}
@@ -445,10 +480,12 @@ export function OverviewScreen({
               </ScrollView>
             )}
           </GlassCard>
+                  );
 
-          <View style={isWebDesktop ? localStyles.desktopGrid : localStyles.mobileStack}>
-          <View style={isWebDesktop ? localStyles.desktopLeftCol : localStyles.mobileStack}>
-          {/* Top Savings Goal Card */}
+                case 'goals':
+                  return topGoal ? (
+                    <>
+                      {/* Top Savings Goal Card */}
           {topGoal && (
             <GlassCard enterIndex={2}
               variant="elevated"
@@ -545,8 +582,54 @@ export function OverviewScreen({
               </View>
             </GlassCard>
           )}
+                    </>
+                  ) : (
+                    <GlassCard
+                      variant="elevated"
+                      radius="xl"
+                      padding={18}
+                      onPress={() =>
+                        router.navigate({
+                          pathname: '/budgets',
+                          params: { tab: 'goals' },
+                        })
+                      }
+                      accessibilityLabel={vi.overviewSectionGoals}
+                    >
+                      <View style={styles.row}>
+                        <View style={styles.inlineRow}>
+                          <IconBadge
+                            icon="flag-checkered"
+                            bg={palette.tealSoft}
+                            fg={palette.tealInk}
+                            size={34}
+                            iconSize={18}
+                          />
+                          <View style={{ gap: 2 }}>
+                            <Text
+                              variant="titleMedium"
+                              style={{ fontWeight: '800', color: designTheme.text.primary }}
+                            >
+                              {vi.overviewSectionGoals}
+                            </Text>
+                            <Text variant="bodySmall" style={{ color: designTheme.text.secondary }}>
+                              {vi.overviewGoalsEmpty}
+                            </Text>
+                          </View>
+                        </View>
+                        <MaterialCommunityIcons
+                          name="chevron-right"
+                          size={20}
+                          color={designTheme.text.muted}
+                        />
+                      </View>
+                    </GlassCard>
+                  );
 
-          {/* Phân tích chi tiêu: positioned right below Thu trừ chi */}
+                case 'analysis':
+                  return (
+                    <>
+                      {/* Phân tích chi tiêu: positioned right below Thu trừ chi */}
           <GlassCard enterIndex={3}
             variant="elevated"
             radius="xl"
@@ -641,9 +724,239 @@ export function OverviewScreen({
               </View>
             )}
           </GlassCard>
-          </View>
-          <View style={isWebDesktop ? localStyles.desktopRightCol : localStyles.mobileStack}>
-          {/* Recent Transactions Card (See All) */}
+                    </>
+                  );
+
+                case 'debts':
+                  return (
+                    <GlassCard
+                      variant="elevated"
+                      radius="xl"
+                      padding={18}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/detail',
+                          params: { screen: 'debts' },
+                        })
+                      }
+                      accessibilityLabel={vi.overviewSectionDebts}
+                    >
+                      <View style={{ gap: 14 }}>
+                        <View style={styles.row}>
+                          <View style={styles.inlineRow}>
+                            <IconBadge
+                              icon="handshake-outline"
+                              bg={palette.warningSoft}
+                              fg={palette.warningInk}
+                              size={36}
+                              iconSize={19}
+                            />
+                            <View style={{ gap: 2 }}>
+                              <Text
+                                variant="titleMedium"
+                                accessibilityRole="header"
+                                style={{ fontWeight: '800', color: designTheme.text.primary }}
+                              >
+                                {vi.overviewSectionDebts}
+                              </Text>
+                              {data.debts.length > 0 && (
+                                <Text variant="bodySmall" style={{ color: designTheme.text.secondary }}>
+                                  {vi.overviewDebtsCount.replace('{count}', String(data.debts.length))}
+                                </Text>
+                              )}
+                            </View>
+                          </View>
+                          <Pill
+                            label={vi.overviewOpenDebts}
+                            tone="primary"
+                            onPress={() =>
+                              router.push({
+                                pathname: '/detail',
+                                params: { screen: 'debts' },
+                              })
+                            }
+                          />
+                        </View>
+
+                        {data.debts.length === 0 ? (
+                          <Text variant="bodySmall" style={{ color: designTheme.text.secondary }}>
+                            {vi.overviewDebtsEmpty}
+                          </Text>
+                        ) : (
+                          <View style={{ flexDirection: 'row', gap: 10 }}>
+                            <View
+                              style={{
+                                flex: 1,
+                                borderRadius: DesignRadius.lg,
+                                padding: 12,
+                                backgroundColor: designTheme.finance.expenseSoft,
+                                gap: 4,
+                              }}
+                            >
+                              <Text
+                                variant="labelMedium"
+                                style={{ color: designTheme.finance.expenseText, fontWeight: '700' }}
+                              >
+                                {vi.overviewDebtsBorrowed}
+                              </Text>
+                              <Text
+                                variant="titleMedium"
+                                numberOfLines={1}
+                                adjustsFontSizeToFit
+                                style={[
+                                  styles.number,
+                                  { color: designTheme.finance.expense, fontWeight: '800' },
+                                ]}
+                              >
+                                {hideBalance ? vi.overviewBalanceHidden : formatVnd(borrowedTotal)}
+                              </Text>
+                            </View>
+
+                            <View
+                              style={{
+                                flex: 1,
+                                borderRadius: DesignRadius.lg,
+                                padding: 12,
+                                backgroundColor: designTheme.finance.incomeSoft,
+                                gap: 4,
+                              }}
+                            >
+                              <Text
+                                variant="labelMedium"
+                                style={{ color: designTheme.finance.incomeText, fontWeight: '700' }}
+                              >
+                                {vi.overviewDebtsLent}
+                              </Text>
+                              <Text
+                                variant="titleMedium"
+                                numberOfLines={1}
+                                adjustsFontSizeToFit
+                                style={[
+                                  styles.number,
+                                  { color: designTheme.finance.income, fontWeight: '800' },
+                                ]}
+                              >
+                                {hideBalance ? vi.overviewBalanceHidden : formatVnd(lentTotal)}
+                              </Text>
+                            </View>
+                          </View>
+                        )}
+                      </View>
+                    </GlassCard>
+                  );
+
+                case 'budgets':
+                  return (
+                    <GlassCard
+                      variant="elevated"
+                      radius="xl"
+                      padding={18}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/detail',
+                          params: { screen: 'budgets' },
+                        })
+                      }
+                      accessibilityLabel={vi.overviewSectionBudgets}
+                    >
+                      <View style={{ gap: 12 }}>
+                        <View style={styles.row}>
+                          <View style={styles.inlineRow}>
+                            <IconBadge
+                              icon="chart-pie"
+                              bg={palette.dangerSoft}
+                              fg={palette.dangerInk}
+                              size={36}
+                              iconSize={19}
+                            />
+                            <Text
+                              variant="titleMedium"
+                              accessibilityRole="header"
+                              style={{ fontWeight: '800', color: designTheme.text.primary }}
+                            >
+                              {vi.overviewSectionBudgets}
+                            </Text>
+                          </View>
+                          <Pill
+                            label={vi.overviewOpenBudgets}
+                            tone="primary"
+                            onPress={() =>
+                              router.push({
+                                pathname: '/detail',
+                                params: { screen: 'budgets' },
+                              })
+                            }
+                          />
+                        </View>
+
+                        {data.budgets.length === 0 ? (
+                          <Text variant="bodySmall" style={{ color: designTheme.text.secondary }}>
+                            {vi.overviewBudgetsEmpty}
+                          </Text>
+                        ) : (
+                          <View style={{ gap: 10 }}>
+                            {data.budgets.slice(0, 3).map((budget) => {
+                              const progress =
+                                budget.amount > 0
+                                  ? Math.min(1, budget.spent / budget.amount)
+                                  : 0;
+                              const overLimit = budget.spent > budget.amount;
+                              const label = budget.category_name
+                                ? displayCategoryName(budget.category_name)
+                                : vi.overviewSectionBudgets;
+                              return (
+                                <View key={budget.id} style={{ gap: 4 }}>
+                                  <View style={styles.row}>
+                                    <Text
+                                      variant="bodyMedium"
+                                      numberOfLines={1}
+                                      style={{
+                                        flex: 1,
+                                        fontWeight: '700',
+                                        color: designTheme.text.primary,
+                                      }}
+                                    >
+                                      {label}
+                                    </Text>
+                                    <Text
+                                      variant="bodySmall"
+                                      style={[
+                                        styles.number,
+                                        {
+                                          color: overLimit
+                                            ? designTheme.finance.expense
+                                            : designTheme.text.secondary,
+                                          fontWeight: overLimit ? '700' : '500',
+                                        },
+                                      ]}
+                                    >
+                                      {hideBalance
+                                        ? vi.overviewBalanceHidden
+                                        : `${formatVnd(budget.spent)} / ${formatVnd(budget.amount)}`}
+                                    </Text>
+                                  </View>
+                                  <AnimatedProgressBar
+                                    progress={progress}
+                                    color={
+                                      overLimit
+                                        ? designTheme.finance.expense
+                                        : designTheme.brand.primary
+                                    }
+                                    style={localStyles.categoryProgressBar}
+                                  />
+                                </View>
+                              );
+                            })}
+                          </View>
+                        )}
+                      </View>
+                    </GlassCard>
+                  );
+
+                case 'recent':
+                  return (
+                    <>
+                      {/* Recent Transactions Card (See All) */}
           <GlassCard enterIndex={4} radius="xl" padding={20}>
             <View style={styles.row}>
               <Text
@@ -791,8 +1104,46 @@ export function OverviewScreen({
               )}
             </View>
           </GlassCard>
-          </View>
-          </View>
+                    </>
+                  );
+              }
+            };
+
+            if (!isWebDesktop) {
+              return (
+                <View style={localStyles.mobileStack}>
+                  {visibleSections.map((section) => (
+                    <View key={section.id}>{renderSection(section.id)}</View>
+                  ))}
+                </View>
+              );
+            }
+
+            const heroFirst = visibleSections[0]?.id === 'wallets';
+            const gridSections = heroFirst ? visibleSections.slice(1) : visibleSections;
+            const leftSections = gridSections.filter((_, idx) => idx % 2 === 0);
+            const rightSections = gridSections.filter((_, idx) => idx % 2 === 1);
+
+            return (
+              <>
+                {heroFirst && renderSection('wallets')}
+                {gridSections.length > 0 && (
+                  <View style={localStyles.desktopGrid}>
+                    <View style={localStyles.desktopLeftCol}>
+                      {leftSections.map((section) => (
+                        <View key={section.id}>{renderSection(section.id)}</View>
+                      ))}
+                    </View>
+                    <View style={localStyles.desktopRightCol}>
+                      {rightSections.map((section) => (
+                        <View key={section.id}>{renderSection(section.id)}</View>
+                      ))}
+                    </View>
+                  </View>
+                )}
+              </>
+            );
+          })()}
         </>
       )}
     </Screen>

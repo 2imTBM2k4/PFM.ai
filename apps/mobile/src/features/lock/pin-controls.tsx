@@ -73,14 +73,34 @@ export function PinField({
   );
 }
 
-export function RetryDelay() {
-  const blockedUntil = useLockSession((state) => state.blockedUntil);
+/** Returns remaining lockout delay in whole seconds (0 when unlocked to retry). */
+export function computeRemainingLockoutSeconds(
+  blockedUntil: number,
+  now: number,
+): number {
+  return Math.max(0, Math.ceil((blockedUntil - now) / 1000));
+}
+
+/** Tracks the active PIN lockout countdown in seconds and stops ticking at zero. */
+export function useRetryCountdown(blockedUntil: number): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 1000);
+    if (blockedUntil <= Date.now()) return;
+    const interval = setInterval(() => {
+      const tick = Date.now();
+      setNow(tick);
+      if (blockedUntil <= tick) {
+        clearInterval(interval);
+      }
+    }, 500);
     return () => clearInterval(interval);
-  }, []);
-  const remaining = Math.max(0, Math.ceil((blockedUntil - now) / 1000));
+  }, [blockedUntil]);
+  return computeRemainingLockoutSeconds(blockedUntil, now);
+}
+
+export function RetryDelay() {
+  const blockedUntil = useLockSession((state) => state.blockedUntil);
+  const remaining = useRetryCountdown(blockedUntil);
   return remaining > 0 ? (
     <View style={{ gap: 4, alignItems: 'center' }}>
       <Text>{vi.pinWaitLabel}</Text>
@@ -290,6 +310,9 @@ function PinForm({
   const [errorTrigger, setErrorTrigger] = useState(0);
   const [busy, setBusy] = useState(false);
   const [storageResult, setStorageResult] = useState('');
+  const blockedUntil = useLockSession((state) => state.blockedUntil);
+  const remainingLockout = useRetryCountdown(blockedUntil);
+  const isDelayed = step === 'current' && remainingLockout > 0;
   const working = useRef(false);
   const { colors } = useTheme();
 
@@ -420,9 +443,10 @@ function PinForm({
           setInput(next);
         }}
         onComplete={handleComplete}
-        error={error}
+        error={isDelayed ? vi.pinDelayed : error}
         errorTrigger={errorTrigger}
         busy={busy}
+        disabled={isDelayed}
         secondaryActionLabel={vi.cancel}
         onSecondaryAction={requestLeave}
       />

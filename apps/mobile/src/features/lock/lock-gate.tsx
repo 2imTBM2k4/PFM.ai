@@ -16,13 +16,15 @@ import { useApp } from '@/state/app';
 import {
   biometricMethodLabel,
   getBiometricCapability,
+  isBiometricPromptActive,
   triggerErrorHaptic,
   triggerSuccessHaptic,
   type BiometricCapability,
 } from './biometrics';
 import { IosPinPad } from './ios-pin-pad';
 import { lockSession, useLockSession } from './mobile';
-import { pinErrorMessage, RetryDelay } from './pin-controls';
+import { computeLockVisibility } from './session';
+import { pinErrorMessage, RetryDelay, useRetryCountdown } from './pin-controls';
 
 export function LockGate({ children }: PropsWithChildren) {
   const status = useLockSession((state) => state.status);
@@ -35,8 +37,18 @@ export function LockGate({ children }: PropsWithChildren) {
   useEffect(() => {
     let current = AppState.currentState;
     let focused = true;
-    const update = () =>
-      lockSession.getState().setVisible(current === 'active' && focused);
+    const update = () => {
+      const biometricActive =
+        lockSession.getState().biometricPromptActive ||
+        isBiometricPromptActive();
+      lockSession.getState().setVisible(
+        computeLockVisibility({
+          appState: current,
+          focused,
+          biometricActive,
+        }),
+      );
+    };
     const change = AppState.addEventListener('change', (next) => {
       current = next;
       update();
@@ -139,6 +151,8 @@ function UnlockScreen() {
   const visible = useLockSession((state) => state.visible);
   const biometricEnabled = useLockSession((state) => state.biometricEnabled);
   const blockedUntil = useLockSession((state) => state.blockedUntil);
+  const remainingLockout = useRetryCountdown(blockedUntil);
+  const isDelayed = remainingLockout > 0;
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [errorTrigger, setErrorTrigger] = useState(0);
@@ -223,7 +237,8 @@ function UnlockScreen() {
     }
   };
 
-  const canUseBiometrics = biometricEnabled && capability.available;
+  const canUseBiometrics =
+    biometricEnabled && capability.available && !isDelayed;
 
   return (
     <View style={styles.fill}>
@@ -238,15 +253,16 @@ function UnlockScreen() {
           <IosPinPad
             title={vi.lockTitle}
             subtitle={vi.pinEnterPrompt}
-            value={pin}
+            value={isDelayed ? '' : pin}
             onChange={(next) => {
               if (error) setError('');
               setPin(next);
             }}
             onComplete={handlePinComplete}
-            error={error}
+            error={isDelayed ? vi.pinDelayed : error}
             errorTrigger={errorTrigger}
             busy={busy}
+            disabled={isDelayed}
             biometricKind={capability.kind}
             showBiometric={canUseBiometrics}
             onBiometricPress={() => void triggerBiometricUnlock()}

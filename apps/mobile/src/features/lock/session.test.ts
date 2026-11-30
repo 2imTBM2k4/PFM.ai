@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { createLockSession } from './session';
+import { computeLockVisibility, createLockSession } from './session';
 
 function fixture(enabled = true) {
   let now = 100000;
@@ -237,4 +237,42 @@ it('unlocks with biometrics when enabled, respects lockout, and prevents race-co
   now = 120000;
   biometrics.authenticate.mockResolvedValueOnce('success');
   expect(await session.getState().unlockWithBiometrics()).toBe('unlocked');
+});
+
+it('keeps lock visibility active during iOS inactive and Android blur while biometric prompt is open, but conceals on background', () => {
+  expect(
+    computeLockVisibility({
+      appState: 'inactive',
+      focused: true,
+      biometricActive: true,
+    }),
+  ).toBe(true);
+  expect(
+    computeLockVisibility({
+      appState: 'active',
+      focused: false,
+      biometricActive: true,
+    }),
+  ).toBe(true);
+  expect(
+    computeLockVisibility({
+      appState: 'background',
+      focused: false,
+      biometricActive: true,
+    }),
+  ).toBe(false);
+  expect(
+    computeLockVisibility({
+      appState: 'inactive',
+      focused: true,
+      biometricActive: false,
+    }),
+  ).toBe(false);
+  expect(
+    computeLockVisibility({
+      appState: 'active',
+      focused: false,
+      biometricActive: false,
+    }),
+  ).toBe(false);
 });

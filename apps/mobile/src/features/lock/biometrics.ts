@@ -19,6 +19,13 @@ function currentOs(): string {
   return process.env.EXPO_OS ?? 'web';
 }
 
+let activeBiometricPrompts = 0;
+
+/** Returns true while an OS biometric authentication sheet is currently presented. */
+export function isBiometricPromptActive(): boolean {
+  return activeBiometricPrompts > 0;
+}
+
 const AUTH_TYPE_FINGERPRINT = 1;
 const AUTH_TYPE_FACIAL_RECOGNITION = 2;
 const AUTH_TYPE_IRIS = 3;
@@ -80,6 +87,7 @@ export async function authenticateWithBiometrics(options: {
   cancelLabel?: string;
 }): Promise<BiometricAuthOutcome> {
   if (currentOs() === 'web') return 'unavailable';
+  activeBiometricPrompts++;
   try {
     const capability = await getBiometricCapability();
     if (!capability.available) return 'unavailable';
@@ -108,6 +116,8 @@ export async function authenticateWithBiometrics(options: {
     }
   } catch {
     return 'failed';
+  } finally {
+    activeBiometricPrompts = Math.max(0, activeBiometricPrompts - 1);
   }
 }
 

@@ -11,6 +11,15 @@ import type { Queries } from '@/data/migrate';
 import { applyDevSeedData, removeDevSeedData } from '@/data/seed-data';
 import { loadUsdVndRate } from '@/services/exchange-rate';
 import { setActiveLanguage } from '@/messages/language';
+import {
+  DEFAULT_OVERVIEW_LAYOUT,
+  moveOverviewSection as reorderOverviewSection,
+  parseOverviewLayout,
+  serializeOverviewLayout,
+  toggleOverviewSection,
+  type OverviewSectionId,
+  type OverviewSectionItem,
+} from '@/features/overview/overview-layout';
 
 export interface UserPreferences {
   language: AppLanguage;
@@ -24,6 +33,7 @@ export interface UserPreferences {
   notifyAIReply: boolean;
   notifyDebts: boolean;
   notifyRecurring: boolean;
+  overviewLayout: OverviewSectionItem[];
 }
 
 export type ChatActionType = 'camera' | 'library' | 'prompt';
@@ -74,6 +84,15 @@ interface PreferencesState extends UserPreferences {
   setNotifyAIReply(enabled: boolean): Promise<void>;
   setNotifyDebts(enabled: boolean): Promise<void>;
   setNotifyRecurring(enabled: boolean): Promise<void>;
+  setOverviewSectionVisible(
+    id: OverviewSectionId,
+    visible: boolean,
+  ): Promise<void>;
+  moveOverviewSection(
+    id: OverviewSectionId,
+    direction: 'up' | 'down',
+  ): Promise<void>;
+  resetOverviewLayout(): Promise<void>;
   requestAddTransaction(mode?: 'manual' | 'natural'): void;
   consumeAddTransaction(): 'manual' | 'natural' | null;
   requestChatCamera(action?: ChatActionType): void;
@@ -94,6 +113,7 @@ const PREF_KEYS = {
   notifyDebts: 'pref_notify_debts',
   notifyRecurring: 'pref_notify_recurring',
   hideBalance: 'pref_hide_balance',
+  overviewLayout: 'pref_overview_layout',
 } as const;
 
 /**
@@ -233,6 +253,7 @@ export const usePreferences = create<PreferencesState>()((set, get) => ({
   notifyAIReply: true,
   notifyDebts: true,
   notifyRecurring: true,
+  overviewLayout: DEFAULT_OVERVIEW_LAYOUT.map((item) => ({ ...item })),
   hydrated: false,
   pendingTransactionEntry: null,
   pendingTransactionDate: null,
@@ -423,6 +444,10 @@ export const usePreferences = create<PreferencesState>()((set, get) => ({
           db,
           PREF_KEYS.notifyRecurring,
         );
+        const overviewLayout = await readSettingValue(
+          db,
+          PREF_KEYS.overviewLayout,
+        );
         // Balance always starts hidden on app launch; do not restore persisted visibility.
         return {
           language: (language === 'en' || language === 'vi'
@@ -446,6 +471,7 @@ export const usePreferences = create<PreferencesState>()((set, get) => ({
           notifyAIReply: notifyAIReply !== 'false',
           notifyDebts: notifyDebts !== 'false',
           notifyRecurring: notifyRecurring !== 'false',
+          overviewLayout: parseOverviewLayout(overviewLayout),
           hideBalance: true,
         };
       });
@@ -580,6 +606,54 @@ export const usePreferences = create<PreferencesState>()((set, get) => ({
     try {
       await withDatabase((db) =>
         writeSettingValue(db, PREF_KEYS.notifyRecurring, String(enabled)),
+      );
+    } catch {
+      // Keep in-memory state if persistence is unavailable in tests.
+    }
+  },
+
+  async setOverviewSectionVisible(id, visible) {
+    const next = toggleOverviewSection(get().overviewLayout, id, visible);
+    set({ overviewLayout: next });
+    try {
+      await withDatabase((db) =>
+        writeSettingValue(
+          db,
+          PREF_KEYS.overviewLayout,
+          serializeOverviewLayout(next),
+        ),
+      );
+    } catch {
+      // Keep in-memory state if persistence is unavailable in tests.
+    }
+  },
+
+  async moveOverviewSection(id, direction) {
+    const next = reorderOverviewSection(get().overviewLayout, id, direction);
+    set({ overviewLayout: next });
+    try {
+      await withDatabase((db) =>
+        writeSettingValue(
+          db,
+          PREF_KEYS.overviewLayout,
+          serializeOverviewLayout(next),
+        ),
+      );
+    } catch {
+      // Keep in-memory state if persistence is unavailable in tests.
+    }
+  },
+
+  async resetOverviewLayout() {
+    const next = DEFAULT_OVERVIEW_LAYOUT.map((item) => ({ ...item }));
+    set({ overviewLayout: next });
+    try {
+      await withDatabase((db) =>
+        writeSettingValue(
+          db,
+          PREF_KEYS.overviewLayout,
+          serializeOverviewLayout(next),
+        ),
       );
     } catch {
       // Keep in-memory state if persistence is unavailable in tests.

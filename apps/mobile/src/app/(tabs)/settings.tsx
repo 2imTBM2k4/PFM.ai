@@ -67,6 +67,12 @@ export default function Settings() {
             description: undefined,
           },
           {
+            screen: 'overview-settings',
+            title: vi.settingsOverviewTitle,
+            icon: 'view-dashboard-outline',
+            description: vi.settingsOverviewSubtitle,
+          },
+          {
             screen: 'categories',
             title: vi.manageCategories,
             icon: 'shape-outline',
